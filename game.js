@@ -29,11 +29,15 @@ let survivalLeaderboard = [];
 
 // ── AUTH SYSTEM ──
 let currentUser = null;
+let isAdmin = false;
+const ADMIN_EMAIL = 'opanfurkan1365@gmail.com';
+const ADMIN_PASS = '6565';
 let authState = 'choose'; // 'choose', 'register', 'login'
 let authFields = { email: '', password: '', nickname: '', loginId: '', loginPass: '' };
 let authFocusIdx = 0;
 let authError = '';
 let authCursorBlink = 0;
+let lbDeleteHover = -1; // which leaderboard entry is hovered for deletion
 
 function loadUsers() {
     try { return JSON.parse(localStorage.getItem('iktisatUsers') || '[]'); }
@@ -55,8 +59,12 @@ function loginUser(identifier, password) {
     );
     return user || null;
 }
+function checkAdmin(user) {
+    return user && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+}
 function logoutUser() {
     currentUser = null;
+    isAdmin = false;
     localStorage.removeItem('iktisatSession');
     authState = 'choose';
     authFields = { email: '', password: '', nickname: '', loginId: '', loginPass: '' };
@@ -71,7 +79,7 @@ function loadSession() {
         if (s && s.nickname) {
             const users = loadUsers();
             const u = users.find(u => u.nickname === s.nickname && u.email === s.email);
-            if (u) { currentUser = u; return true; }
+            if (u) { currentUser = u; isAdmin = checkAdmin(u); return true; }
         }
     } catch (e) {}
     return false;
@@ -341,7 +349,9 @@ function drawMenu() {
     drawMenu._lbBtn = { x: lbx, y: lby, w: lbw, h: lbh };
     // User info & logout
     if (currentUser) {
-        drawText('👤 ' + currentUser.nickname, W - 14, H - 26, 5, '#88ccff', 'right');
+        const nameText = isAdmin ? '🔒 ' + currentUser.nickname : '👤 ' + currentUser.nickname;
+        const nameCol = isAdmin ? '#ff4444' : '#88ccff';
+        drawText(nameText, W - 14, H - 26, 5, nameCol, 'right');
         const logx = W - 75, logy = H - 16, logw = 65, logh = 14;
         const logHover = mouseInRect(logx, logy, logw, logh);
         ctx.fillStyle = logHover ? 'rgba(255,68,68,0.3)' : 'rgba(255,255,255,0.05)';
@@ -757,6 +767,7 @@ function update() {
                         if (err) { authError = err; }
                         else {
                             currentUser = { email: authFields.email, password: authFields.password, nickname: authFields.nickname };
+                            isAdmin = checkAdmin(currentUser);
                             saveSession();
                             sfxConfirm();
                             gameState = 'menu';
@@ -807,6 +818,7 @@ function update() {
                         if (!user) { authError = 'Kullanıcı bulunamadı veya şifre yanlış!'; }
                         else {
                             currentUser = user;
+                            isAdmin = checkAdmin(user);
                             saveSession();
                             sfxConfirm();
                             gameState = 'menu';
@@ -1039,6 +1051,20 @@ function update() {
             if (jp('Enter') || jp(' ') || mouseClicked) { gameState = 'menu'; resetAll(); }
             break;
         case 'leaderboard':
+            // Admin delete click
+            if (isAdmin && mouseClicked && drawLeaderboard._deleteRects) {
+                let deleted = false;
+                for (const r of drawLeaderboard._deleteRects) {
+                    if (mouseInRect(r.x, r.y, r.w, r.h)) {
+                        survivalLeaderboard.splice(r.idx, 1);
+                        localStorage.setItem('iktisatLB', JSON.stringify(survivalLeaderboard));
+                        sfxConfirm();
+                        deleted = true;
+                        break;
+                    }
+                }
+                if (deleted) break;
+            }
             if (jp('Escape') || jp('Enter') || mouseClicked) { gameState = 'menu'; sfxConfirm(); }
             break;
     }
@@ -1474,10 +1500,17 @@ function drawLeaderboard() {
     drawTextGlow('🏆 EN İYİLER', W / 2, 25, 10, '#ffd700', '#ff8800');
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(60, 40, W - 120, 200);
     ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 1; ctx.strokeRect(60, 40, W - 120, 200);
+    // Admin badge
+    if (isAdmin) {
+        ctx.fillStyle = 'rgba(255,68,68,0.2)'; ctx.fillRect(60, 40, W - 120, 14);
+        drawText('🔒 YÖNETİCİ MODU', W / 2, 51, 4, '#ff4444');
+    }
     drawText('SIRA', 90, 58, 6, '#888', 'left');
     drawText('İSİM', 170, 58, 6, '#888', 'left');
     drawText('DALGA', W - 80, 58, 6, '#888', 'right');
     ctx.fillStyle = '#444'; ctx.fillRect(70, 64, W - 140, 1);
+    drawLeaderboard._deleteRects = [];
+    lbDeleteHover = -1;
     if (survivalLeaderboard.length === 0) {
         drawText('Henüz skor yok!', W / 2, 120, 6, '#666');
         drawText('Hayatta Kalma modunu oyna!', W / 2, 145, 5, '#555');
@@ -1489,6 +1522,32 @@ function drawLeaderboard() {
             drawText((i + 1) + '.', 90, y, 6, medal, 'left');
             drawText(entry.name || 'Oyuncu', 170, y, 6, '#ddd', 'left');
             drawText('Dalga ' + entry.wave, W - 80, y, 6, '#44ff44', 'right');
+            // Trash icon for admin
+            if (isAdmin) {
+                const dx = W - 68, dy = y - 10, dw = 16, dh = 14;
+                const hover = mouseInRect(dx, dy, dw, dh);
+                if (hover) lbDeleteHover = i;
+                // Trash can background
+                ctx.fillStyle = hover ? 'rgba(255,68,68,0.4)' : 'rgba(255,68,68,0.1)';
+                ctx.fillRect(dx, dy, dw, dh);
+                ctx.strokeStyle = hover ? '#ff4444' : '#883333';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(dx, dy, dw, dh);
+                // Trash can icon - drawn with pixel shapes
+                const cx = dx + dw / 2, cy = dy + dh / 2;
+                ctx.fillStyle = hover ? '#ff4444' : '#aa4444';
+                // Lid
+                ctx.fillRect(cx - 5, cy - 4, 10, 2);
+                ctx.fillRect(cx - 2, cy - 5, 4, 1);
+                // Body
+                ctx.fillRect(cx - 4, cy - 2, 8, 7);
+                // Lines on body
+                ctx.fillStyle = hover ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.3)';
+                ctx.fillRect(cx - 2, cy - 1, 1, 5);
+                ctx.fillRect(cx, cy - 1, 1, 5);
+                ctx.fillRect(cx + 2, cy - 1, 1, 5);
+                drawLeaderboard._deleteRects.push({ x: dx, y: dy, w: dw, h: dh, idx: i });
+            }
         });
     }
     drawText('◄ GERİ: ENTER/ESC', W / 2, H - 10, 5, tick % 30 < 15 ? '#fff' : '#888');
